@@ -83,7 +83,7 @@ Here, the compiler knows that ptr points to a uint32_t, so it accesses a 32-bit 
 - 32 ÷ 8 = 4 bytes.
 Therefore, *ptr accesses 4 bytes of memory.
 
-### Does pointer type affect pointer size:
+### Pointer size vs pointed to data size:
 
 1. Pointer size — how much memory the pointer variable itself occupies.
 2. Pointed-to data size — how much memory is accessed when dereferencing.
@@ -104,25 +104,65 @@ On our STM32F407 (32-bit Cortex-M4):
 
 All three pointers occupy 4 bytes, even though their pointed-to data types have different sizes. On the STM32F407, ordinary data pointers are 32 bits (4 bytes), consistent with its 32-bit architecture. Because they all store memory addresses, and STM32F407 uses a 32-bit address space.
 
+The pointer's own size is determined by the C implementation and target platform. 
+
+### How to know the size of a pointer:
+C provides the sizeof operator to find the size of an object or data type in bytes. It is also used to find the size of the pointed to type. sizeof is an operator in C, not a function. Example,
+
+```c
+#include <stdio.h>
+#include <stdint.h>
+
+int main(void)
+{
+    uint16_t *ptr;
+    printf("Pointer size: %zu bytes\n", sizeof(ptr));
+    
+    printf("Size of the pointer itself : %zu bytes\n", sizeof(ptr));    // Size of the pointer itself
+    printf("Size of the data pointed to : %zu bytes\n", sizeof(*ptr));   // Size of the data pointed to
+    printf("Size of uint16_t : %zu bytes \n", sizeof(uint16_t)); // Size of uint16_t
+
+    return 0;
+}
+```
+On STM32F407, the expected results are,
+```text
+Pointer size: 4 bytes
+Pointed-to type size: 2 bytes
+uint16_t size: 2 bytes
+```
+Different pointer types can also be compared:
+```c
+char *ptr1;
+uint16_t *ptr2;
+uint32_t *ptr3;
+
+sizeof(ptr1);  // 4 bytes
+sizeof(ptr2);  // 4 bytes
+sizeof(ptr3);  // 4 bytes
+```
+#### Accessing individual bytes through a character pointer:
+A character pointer can be used to inspect the individual bytes of an object's memory representation. 
+
 **Example:**
 ```c
 uint32_t value = 100;
 char *ptr = (char *)&value;
 ```
-Here:
-- value is 4 bytes.
-- ptr is a char pointer.
-- If we dereference *ptr, it can access 1 byte since the type pointed to by the ptr is char. 
-**char *ptr = (char *)&value;** Here, &value gets the address of value.  uint32_t value = 100; value is a 4 byte variable containing the number 100. &value gives us the starting memory address of those 4 bytes. For example, Address: 0x20000010. 
-**(char *) — Type cast :** (char *)&value - It means, take the address of value and treat that address as a pointer to char.
-Because &value normally has the type uint32_t *. But we want to store it in a variable of type, char *. These are different pointer types. The cast (char *) tells the compiler that we intentionally want to interpret this address as a char *. C permits accessing an object's individual bytes through a character pointer. This is useful when inspecting memory representations.
-char *ptr = (char *)&value;  Store the converted address in ptr. Imagine the memory looks like this,
+Here
+-   value occupies 4 bytes.
+-   &value obtains the starting address of value.
+-   (char *)&value converts the address to a character pointer.
+-   ptr stores that address.
+-   *ptr accesses one byte.
+The original variable remains 4 bytes. The pointer conversion does not change its size or value.
+Assume value is located at 0x20000010 on a little-endian system.
 
 ```text
 |Memory representation (illustrative addresses)|
 |---------------------------|-----------------------------------------------|
 |   Address                 |                Byte                           |
-|   0x20000010              |                 64    (100 in hexadecimal)    |    <---- ptr points here
+|   0x20000010              |                 64    (100 in decimal)        |    <---- ptr points here
 |   0x20000011              |                 00                            |
 |   0x20000012              |                 00                            |
 |   0x20000013              |                 00                            |
@@ -130,31 +170,79 @@ char *ptr = (char *)&value;  Store the converted address in ptr. Imagine the mem
 Assuming a 32-bit little-endian system. Decimal 100 is hexadecimal 0x00000064.
 
 ```
-ptr holds the starting address 0x20000010. Because ptr is a char *, dereferencing it, *ptr accesses just one byte at that address.(char *)&value tells the compiler to treat the address as a pointer to a char type.
+Each address represents one byte. The STM32F407 uses little-endian memory representation. Therefore, the lowest-addressed byte comes first. The four bytes together represent 0x00000064.
 
-- The original variable value is still 4 bytes.
-- The cast does not change its size.
-- The cast does not change its stored value.
-- It changes how we access the memory through ptr.
+Because ptr is a char *, dereferencing *ptr accesses one byte.
 
-A uint32_t occupies 32 bits. So 32 bits / 8 = 4 bytes. The STM32F407 uses little-endian memory representation. Therefore, 100<sub> 10</sub> (0x00000064) is stored as,
+#### Fixed-width integer types:
+The uint stands for unsigned integer. The number after uint specifies the number of bits.
 
-```tex
+|   Type	    |   Bits	|   Bytes	    |   Possible values     |
+|---------------|-----------|---------------|-----------------------|
+|   uint8_t     |	8	    |   1	        |   0 to 255            |
+|   uint16_t    |	16	    |   2	        |   0 to 65,535         |
+|   uint32_t    |	32	    |   4	        |   0 to 4,294,967,295  |
 
-Memory representation of uint32_t value = 100;
-|----------------------------------------------------------------------------|
-|       64        |         00     |        00          |         00         |
-|    Byte 1       |      Byte 2    |      Byte 3        |     Byte 4         |
-|-----------------|----------------|--------------------|--------------------|
+These are fixed-width integer types provided by the C header ```c #include <stdint.h>```. 
 
-Each box represents one byte. All four bytes together represent 0x00000064.
-```
-***The lowest-addressed byte comes first in little-endian format.***
+**Integer value conversion:**
 
 **Example:**
 ```c
-uint32_t value = 100;
-
-uint16_t *ptr = (uint16_t *)&value;
+uint32_t value = 100000;
+uint16_t result = (uint16_t)value;
 ```
-Here, *ptr accesses 2 bytes because ptr is a uint16_t *.
+
+Here, the integer value is converted from uint32_t to uint16_t. Since uint16_t can hold values only from 0 to 65,535, the value 100,000 cannot be represented.
+
+Conversion to an unsigned integer type follows modulo arithmetic ```text 100000 mod 65536 = 34464```. So uint16_t can hold 34464; Information has been lost. If the original value is within the uint16_t range, it can be represented without losing its value.
+
+Converting an integer value to a smaller integer type is different from converting a pointer to another pointer type
+
+#### Pointers and STM32 registers:
+Pointers are essential when accessing memory-mapped peripheral registers.
+
+Suppose, to access GPIOA MODE register, the base address of GPIOA and the register offset of Mode register is required. 
+Base address of GPIOA is 0x40020000 and MODE register offset is 0x00.
+
+Therefore, 
+```text
+GPIOA_MODER address = 0x40020000 + 0x00
+                    = 0x40020000
+
+```
+This register can be accessed by declaring a pointer, because, a pointer variable can hold an address and the address of GPIOA_MODER is also availble. ```c uint32_t *GPIOA_MODER ```is a pointer variable. The address of GPIOA_MODER which is 0x40020000 should be assigned to this pointer variable. Here, 0x40020000 by itself, is just a hexadecimal number / integer constant and C does not automatically know that it represents GPIOA MODER. The compiler needs to be informed that we intend to use this number as a memory address.
+
+A memory address is simply a number that identifies a location in the processor's address space. The processors address space could be Flash memory, SRAM, peripheral registers or other memory mapped regions.  But how does C understand that number as an address?
+
+
+ The compiler needs to be informed that we intend to use this number as a memory address. That can be done by using a pointer type conversion, 
+ ```c 
+ (volatile uint32_t *)0x40020000
+ ```
+ 
+|       Part	            |               Meaning                                                             | 
+|---------------------------|-----------------------------------------------------------------------------------| 
+| 0x40020000U	            |   Integer constant containing the address                                         | 
+| (volatile uint32_t *)	    |   Convert that integer to a pointer to a volatile 32-bit unsigned integer         | 
+| Result	                |   A pointer representing the GPIOA MODER address                                  | 
+
+This conversion is supported by embedded C toolchains. In standard C, converting an integer to a pointer is implementation-defined, so it relies on the target compiler and platform.
+
+The conversion does not create a new memory location. It does not allocate RAM. It simply tells the compiler how we intend to interpret that address.
+
+To tell C to treat a hexadecimal number as a hardware address, explicitly cast the hexadecimal integer literal to a volatile pointer of the appropriate register width.
+By default, C treats a hex number like 0x40020000 as a standard integer. Casting converts it into a memory address, and the volatile keyword prevents the compiler from optimizing away reads or writes to hardware registers that can change outside of the program's control.
+
+Now, this address  (volatile uint32_t *)0x40020000 can be asssigned to the pointer variable.
+```c
+volatile uint32_t *GPIOA_MODER = (volatile uint32_t *) 0x40020000;
+
+```
+
+Now, the pointer variable GPIOA_MODER stores the addrress of GPIOA_MODER (0x40020000) and the register values acn be read or wrriten using dereferencing. Example,
+
+```c
+uint32_t register_values = *GPIOA_MODER; // reads the GPIOA_MODER and assigns its value to variable register_values
+*GPIOA_MODER = 0x00000001; // writes to GPIOA_MODER
+```
