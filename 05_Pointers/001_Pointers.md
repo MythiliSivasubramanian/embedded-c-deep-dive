@@ -246,3 +246,38 @@ Now, the pointer variable GPIOA_MODER stores the addrress of GPIOA_MODER (0x4002
 uint32_t register_values = *GPIOA_MODER; // reads the GPIOA_MODER and assigns its value to variable register_values
 *GPIOA_MODER = 0x00000001; // writes to GPIOA_MODER
 ```
+
+#### Pointer Arithmetic:
+**Pointer Movement and Pointers data type:**
+***Example 1:***
+
+```c
+uint32_t value = 100;
+uint32_t *ptr = &value;
+
+ptr++;
+```
+Assuming the memory address of variable value as 0x20000010, then ptr holds 0x20000010. 
+- ptr initially holds 0x20000010.
+- ptr is a uint32_t *.
+- sizeof(uint32_t) is 4 bytes on STM32F407.
+- ptr++ : advances the pointer by 4 bytes. 0x20000010 + 0x4 = 0x20000014
+
+ptr++ does not increment the address by just 1 byte. It advances by the size of the pointed-to data type.
+
+***Example 2:***
+
+```c
+uint32_t value = 100;
+uint16_t *ptr = (uint16_t *)&value;
+```
+- Assume ptr initially holds 0x20000010. 
+- ptr is a uint16_t *.
+- sizeof(uint16_t) is 2 bytes on STM32F407.
+- ptr++ : advances the pointer by 2 bytes. 0x20000010 + 0x2 = 0x20000012
+
+| Pointer type	| ptr++ advances | 
+|---------------|----------------| 
+| char *	    |   1 byte       | 
+| uint16_t *    | 	2 bytes      | 
+| uint32_t *    | 	4 bytes      | 
