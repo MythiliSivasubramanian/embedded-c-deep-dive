@@ -102,3 +102,62 @@ Now the compiler must perform the volatile read each time the condition is evalu
 
 -       Normal variable: The compiler may reuse a previously read value when allowed.
 -       Volatile variable: The compiler must perform the required volatile read instead of simply reusing a cached value.
+
+### 3. Normal variables vs. volatile variables
+Let's compare how the compiler treats each.
+**Normal variable:**
+```c
+uint32_t value = 10;
+
+uint32_t result1 = value;
+uint32_t result2 = value;
+```
+The compiler knows that value is a normal variable and that nothing changes it between these two reads. It may reuse the previously read value instead of reading it again from memory.
+**Volatile variable:**
+```c
+volatile uint32_t value = 10;
+
+uint32_t result1 = value;
+uint32_t result2 = value;
+```
+Here, both reads of value must be performed as volatile accesses. The compiler cannot simply reuse the first read for the second.
+
+|       Normal variable	                                |    Volatile variable      |
+|-------------------------------------------------------|---------------------------|
+|Compiler may reuse a previous read when allowed        |  Required volatile reads must be performed |
+|Writes may be optimized when allowed	                |  Volatile writes must be performed.        |
+|Compiler can make assumptions based on normal program behavior	|Compiler must account for externally observable changes and accesses|
+
+**In STM32:**
+```c
+volatile uint32_t *GPIOA_IDR =
+    (volatile uint32_t *)0x40020010;
+
+uint32_t button_state;
+
+button_state = *GPIOA_IDR;
+button_state = *GPIOA_IDR;
+```
+Both assignments read the GPIOA input data register.
+The hardware may update this register between the two reads, so we need both reads to actually happen.
+**volatile applies to the register being accessed, not necessarily to the pointer variable itself.**
+
+**Example:**
+In this declaration,
+```c 
+volatile uint32_t *GPIOA_IDR;
+```
+Read it from right to left:
+-  * means it is a pointer. So GPIOA_IDR is a pointer variable. 
+- uint32_t is the type it points to.
+- volatile qualifies the uint32_t value being pointed to.
+Therefore, 
+-       GPIOA_IDR itself is not volatile.
+-       The uint32_t value it points to is volatile.
+
+| Declaration	|       What is volatile? | 
+|---------------|-------------------------| 
+| volatile uint32_t *ptr;  |	Pointed-to value | 
+| uint32_t * volatile ptr; | 	Pointer variable itself | 
+
+For the STM32 Projects (GPIO Polling and External Interrupt), ```c volatile uint32_t *GPIOA_IDR;```is required. Because the hardware can change the register value independently of our program.
