@@ -161,3 +161,56 @@ Therefore,
 | uint32_t * volatile ptr; | 	Pointer variable itself | 
 
 For the STM32 Projects (GPIO Polling and External Interrupt), ```c volatile uint32_t *GPIOA_IDR;```is required. Because the hardware can change the register value independently of our program.
+
+- Pointed-to value is volatile: 
+The value stored at the memory address (register values) may change unexpectedly. The compiler must perform the required volatile reads and writes.
+- Pointer variable itself is volatile: 
+The pointer's stored address may change unexpectedly. Basically, here its the address. The compiler must perform the required accesses to the pointer variable itself.
+
+```c
+volatile uint32_t *GPIOA_IDR = (volatile uint32_t *)0x40020010;
+```
+Here:
+1. 0x40020010 is the fixed address of GPIOA IDR.
+2. GPIOA_IDR stores that address.
+3. The register value at that address can change when the button state changes.
+4. Therefore, the pointed-to value must be volatile.
+
+### 4. Why hardware registers require volatile:
+**4.1 Hardware can change register values independently.**
+
+Consider GPIOA IDR (Input Data Register).
+- GPIOA IDR reflects the electrical states of the GPIOA pins.
+- When the user presses or releases the B1 button connected to PA0, the electrical state of PA0 changes.
+- The hardware updates the corresponding bit in GPIOA IDR.
+- The program reads that bit to determine whether the button is pressed.
+The important point is that the hardware updates the register, not tghe C program.
+
+**4.2 What happens without volatile?**
+Suppose we access the register through a normal pointer:
+```c
+uint32_t *GPIOA_IDR = (uint32_t *)0x40020010;
+
+while ((*GPIOA_IDR & 1) == 0)
+{
+    // Wait for button press
+}
+```
+The compiler may assume that the register value doesn't change unexpectedly and optimize repeated reads. Hence, program might not detect the button press correctly.
+
+**4.3 What happens with volatile?:**
+```c
+volatile uint32_t *GPIOA_IDR = (volatile uint32_t *)0x40020010;
+
+while ((*GPIOA_IDR & 1) == 0)
+{
+    // Wait for button press
+}
+```
+Now:
+- Each evaluation of the condition performs a volatile read of GPIOA IDR.
+- The hardware can update the register independently.
+- The program can observe the updated value on a subsequent read.
+
+volatile is used for hardware registers because their values can change independently of the program, and the compiler must perform the required register accesses.
+
