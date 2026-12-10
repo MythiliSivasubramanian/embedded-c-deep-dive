@@ -1647,3 +1647,324 @@ What are we accessing?
         └── if pointer to struct   then ->
         
 ```
+10. Dec. 2026
+
+# Structures in Embedded Systems – Memory-Mapped Peripheral Registers
+
+So far, learnt how structures group different members, how memory is allocated to structure members, and how to access members using `.` and `->`. Now let's understand how structures are used in Embedded Systems, especially when accessing hardware peripheral registers.
+
+## Why are structures useful in Embedded Systems?
+
+In STM32, each peripheral has multiple registers. For example, GPIO has the following registers:
+
+- MODER – GPIO port mode register
+- OTYPER – GPIO port output type register
+- OSPEEDR – GPIO port output speed register
+- PUPDR – GPIO port pull-up/pull-down register
+- IDR – GPIO port input data register
+- ODR – GPIO port output data register
+- BSRR – GPIO port bit set/reset register
+- LCKR – GPIO port configuration lock register
+- AFRL – GPIO alternate function low register
+- AFRH – GPIO alternate function high register
+
+All these registers belong to the same GPIO peripheral. Instead of treating each register as a completely separate variable, it can be grouped using a structure.
+
+```c
+struct GPIO
+{
+    uint32_t MODER;
+    uint32_t OTYPER;
+    uint32_t OSPEEDR;
+    uint32_t PUPDR;
+    uint32_t IDR;
+    uint32_t ODR;
+    uint32_t BSRR;
+    uint32_t LCKR;
+    uint32_t AFRL;
+    uint32_t AFRH;
+};
+```
+
+Here:
+
+- `struct GPIO` represents the GPIO peripheral register layout.
+- Each structure member represents one GPIO register.
+- Each `uint32_t` member occupies 4 bytes on our STM32F407 toolchain.
+
+Need to include, ```c #include <stdint.h> ``` because  the fixed-width integer type uint32_t is used.
+
+## 2. GPIO register offsets
+
+The STM32 reference manual specifies the offset of each GPIO register relative to the GPIO peripheral base address. For STM32F407, the GPIO register offsets are:
+
+| Register | Offset | Size |
+|---|---|---|
+| MODER | 0x00 | 4 bytes |
+| OTYPER | 0x04 | 4 bytes |
+| OSPEEDR | 0x08 | 4 bytes |
+| PUPDR | 0x0C | 4 bytes |
+| IDR | 0x10 | 4 bytes |
+| ODR | 0x14 | 4 bytes |
+| BSRR | 0x18 | 4 bytes |
+| LCKR | 0x1C | 4 bytes |
+| AFRL | 0x20 | 4 bytes |
+| AFRH | 0x24 | 4 bytes |
+
+Let's understand how these offsets correspond to our structure members. The first member MODER starts at offset 0x00. Since uint32_t occupies 4 bytes, the next member OTYPER starts at offset 0x04. Similarly, each following member starts 4 bytes after the previous member.
+
+```text
+struct GPIO
+
+Offset       Register          Size
+────────────────────────────────────
+0x00         MODER             4 bytes
+0x04         OTYPER            4 bytes
+0x08         OSPEEDR           4 bytes
+0x0C         PUPDR             4 bytes
+0x10         IDR               4 bytes
+0x14         ODR               4 bytes
+0x18         BSRR              4 bytes
+0x1C         LCKR              4 bytes
+0x20         AFRL              4 bytes
+0x24         AFRH              4 bytes
+────────────────────────────────────
+Total                          40 bytes
+```
+
+Thereforem, ```c sizeof(struct GPIO);  // 40 bytes = 0x28```. Since all members are uint32_t and require 4-byte alignment on  STM32F407 toolchain, there is no padding between these members.
+
+**The structure member order must match the register order specified in the STM32 reference manual. If the order is changed, then the member offsets will no longer match the hardware register offsets.**
+
+## 3. GPIO peripheral base address
+
+Already aware that each peripheral has a base address in the STM32 memory map.
+
+**Example:**
+
+```text
+GPIOA base address = 0x40020000
+GPIOB base address = 0x40020400
+GPIOD base address = 0x40020C00
+```
+
+The base address represents the starting address of that GPIO peripheral's register block. Example,GPIOA base address = 0x40020000. The GPIOA registers are located at offsets relative to this base address.
+
+**Example:**
+
+```text
+GPIOA MODER:
+Base address = 0x40020000
+Offset       = 0x00
+Register address = 0x40020000
+
+
+GPIOA IDR:
+Base address = 0x40020000
+Offset       = 0x10
+Register address = 0x40020010
+
+
+GPIOA ODR:
+Base address = 0x40020000
+Offset       = 0x14
+Register address = 0x40020014
+```
+
+Therefore, **Register address = Peripheral base address + Register offset**
+
+## 4. How do structures help us access peripheral registers?
+
+Already learnt that a pointer variable stores the address of another object. Also,
+
+- `.` is used to access members through a structure variable.
+- `->` is used to access members through a pointer to a structure.
+
+Now let's combine these concepts. First, the GPIO structure,
+
+```c
+struct GPIO
+{
+    uint32_t MODER;
+    uint32_t OTYPER;
+    uint32_t OSPEEDR;
+    uint32_t PUPDR;
+    uint32_t IDR;
+    uint32_t ODR;
+    uint32_t BSRR;
+    uint32_t LCKR;
+    uint32_t AFRL;
+    uint32_t AFRH;
+};
+```
+
+Now, a pointer variable is declared, ```c struct GPIO *GPIOA; ```. Here, GPIOA is a pointer to struct GPIO. It can store the starting address of a structure object. But in STM32 application, this pointer should refer to the GPIOA peripheral register block at address 0x40020000. For that, converting the integer address into a pointer of type struct GPIO *.
+
+```c
+GPIOA = (struct GPIO *)0x40020000;
+```
+
+The cast tells the compiler to interpret this address as a pointer to `struct GPIO`. The pointer now represents the beginning of the GPIOA register layout. However, because these are hardware registers, volatile must be used. Combining this with the volatile concept which was learnt earlier.
+
+```c
+volatile struct GPIO *GPIOA =
+    (volatile struct GPIO *)0x40020000;
+```
+
+| Part | Meaning |
+|---|---|
+| 0x40020000 | GPIOA peripheral base address |
+| volatile struct GPIO * | Pointer to a volatile GPIO structure |
+| (volatile struct GPIO *) | Converts the integer address to the required pointer type |
+| GPIOA | Pointer variable storing the GPIOA base address |
+
+Here, volatile qualifies the structure being pointed to. Therefore, accesses to its members are volatile accesses. The pointer variable itself is not volatile.
+
+## 5. Accessing GPIO registers using the structure pointer
+
+Now that GPIOA points to the GPIOA peripheral register block, its individual registers can be accessed using the `->` operator.
+**Example:**
+
+```c
+GPIOA->MODER;
+GPIOA->IDR;
+GPIOA->ODR;
+```
+
+Understanding how `GPIOA->IDR` works.
+```text
+GPIOA base address = 0x40020000
+IDR offset         = 0x10
+```
+
+Therefore:
+
+```text
+GPIOA->IDR
+= GPIOA base address + IDR offset
+= 0x40020000 + 0x10
+= 0x40020010
+```
+
+So GPIOA->IDR accesses the GPIOA input data register at address 0x40020010. Similarly,```c GPIOA->ODR ```.  Accesses the GPIOA output data register at address, ```text 0x40020000 + 0x14 = 0x40020014 ```
+
+**This is how a structure pointer allows us to access peripheral registers using their names instead of manually calculating each register address.**
+
+## 6. Why volatile is used with peripheral structures?
+
+Already learnt that hardware can change register values independently of C program.For example,
+
+- GPIOA IDR can change when the external button state changes.
+- GPIOA ODR is used to control the output state of GPIO pins.
+
+Therefore, the compiler must perform the required hardware register accesses. Without volatile, the compiler may optimize away or alter required register accesses.
+
+So the pointer declared as:
+
+```c
+volatile struct GPIO *GPIOA =
+    (volatile struct GPIO *)0x40020000;
+```
+
+Now, when accessed, ```c uint32_t button_state = GPIOA->IDR; ```, the compiler must perform the volatile register read. Similarly, ```c GPIOA->ODR = 0x00001000; ```performs a volatile register write. This assignment writes the entire 32-bit ODR register. It does not modify only pin 12. Will use bitwise operations when controlling individual GPIO pins in the project (GPIO Polling, GPIO external Interrupt).
+
+## 7. One structure definition for multiple GPIO ports
+
+Already aware that all GPIO ports use the same register layout. Example,
+
+```text
+GPIOA base address = 0x40020000
+GPIOB base address = 0x40020400
+GPIOD base address = 0x40020C00
+```
+
+The register offsets are the same for all these ports.
+
+Example:
+
+```text
+GPIOA IDR = 0x40020000 + 0x10
+GPIOB IDR = 0x40020400 + 0x10
+GPIOD IDR = 0x40020C00 + 0x10
+```
+
+Since the register layout is identical,  separate structure for every GPIO port isnt needed. The same struct GPIO definition can be used and  different pointers can be created.
+
+```c
+volatile struct GPIO *GPIOA =
+    (volatile struct GPIO *)0x40020000;
+
+volatile struct GPIO *GPIOD =
+    (volatile struct GPIO *)0x40020C00;
+```
+
+Now:
+
+```c
+GPIOA->IDR;  // Accesses GPIOA input data register
+
+GPIOD->ODR;  // Accesses GPIOD output data register
+```
+
+Both pointers use the same structure definition, but they point to different peripheral base addresses. This is useful in STM32F407 project because,
+
+- GPIOA is used for the user button B1 (PA0).
+- GPIOD is used for the onboard green LED (PD12).
+
+## 8. What about reserved registers?
+
+Sometimes, the STM32 reference manual shows reserved address locations between peripheral registers. These locations must not be omitted from structure if doing so would shift the offsets of the registers that follow them. Instead represent the reserved space in the structure.
+
+Example, suppose a peripheral register layout is:
+
+```text
+Offset       Register
+──────────────────────
+0x00         REG1
+0x04         Reserved
+0x08         REG2
+```
+
+The corresponding structure can be represented as:
+
+```c
+struct Example
+{
+    uint32_t REG1;       // Offset 0x00
+    uint32_t RESERVED0;  // Offset 0x04
+    uint32_t REG2;       // Offset 0x08
+};
+```
+
+Here, RESERVED0 occupies the space corresponding to the reserved address location. This ensures that REG2 remains at offset 0x08.
+Reserved members are included to preserve the hardware register offsets. Must always follow the actual peripheral register map in the reference manual. The GPIO register layout shown above has consecutive registers from offset 0x00 through 0x24, so no reserved member is needed in struct GPIO.
+
+## 9. How does this relate to CMSIS?
+
+Conncting whats discussed above with the CMSIS code used in STM32CubeIDE. In CMSIS-based code, commonly write as,
+
+```c
+GPIOA->MODER
+GPIOA->IDR
+GPIOA->ODR
+```
+
+CMSIS provides the peripheral structure definitions and the peripheral base-address definitions. The GPIOA identifier represents a pointer to the GPIO peripheral structure at the GPIOA base address. Without CMSIS, learning to create the essential structure definition and pointers.
+
+For project, building the same basic mechanism manually:
+
+```c
+volatile struct GPIO *GPIOA =
+    (volatile struct GPIO *)0x40020000;
+```
+
+Then can be accessed as,
+
+```c
+GPIOA->MODER;
+GPIOA->IDR;
+GPIOA->ODR;
+```
+
+This is the fundamental idea behind CMSIS peripheral register access.
+
