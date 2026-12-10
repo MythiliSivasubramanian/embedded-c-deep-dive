@@ -39,7 +39,7 @@ volatile is a type qualifier in C. It tells the compiler that a variable's value
 **Example:**
 ```c
 uint32_t button_state = 0; // normal variable
-volatile uint32_t button_state = 0; 
+volatile uint32_t volatile_button_state = 0; 
 ```
 The 1st line is a normal variable, whose value is controlled by the program. The 2nd line is a volatile variable, its value may change unexpectedly, so the compiler must treat accesses to it as volatile accesses.
 
@@ -214,3 +214,181 @@ Now:
 
 volatile is used for hardware registers because their values can change independently of the program, and the compiler must perform the required register accesses.
 
+**Example**
+Suppose what if when volatile is used for GPIOA IDR but not used for GPIOD ODR. GPIOA IDR reads the button state, while GPIOD ODR controls the LED.
+
+Why should GPIOD ODR also be declared volatile, even though the program is the one writing to it?
+
+GPIOA IDR and GPIOD ODR serve different purposes:
+- GPIOA IDR: We read it to detect the button state. volatile ensures the required reads happen.
+- GPIOD ODR: We write to it to control the LED. volatile ensures the required writes happen.
+```c
+volatile uint32_t *GPIOA_IDR =
+    (volatile uint32_t *)0x40020010;
+
+volatile uint32_t *GPIOD_ODR =
+    (volatile uint32_t *)0x40020C14;
+
+while (1)
+{
+    if (*GPIOA_IDR & (1 << 0))
+    {
+        *GPIOD_ODR |= (1 << 12);
+    }
+    else
+    {
+        *GPIOD_ODR &= ~(1 << 12);
+    }
+}
+```
+
+When the button is pressed:
+1. Read GPIOA IDR.
+2. The condition becomes true.
+3. Write to GPIOD ODR to turn on the LED.
+When released:
+1. Read GPIOA IDR again.
+2. The condition becomes false.
+3. Write to GPIOD ODR to turn off the LED.
+
+Without volatile, the compiler may optimize away or alter required hardware register accesses. Consequently, the LED may not respond correctly to the button state.
+
+
+##### 5. Declaring volatile variables and pointers
+```c
+volatile uint32_t value;
+volatile uint32_t *ptr;
+```
+**volatile uint32_t value;**
+- value is a normal variable in terms of how it is declared and stored. Its type is volatile uint32_t.
+- The compiler must perform the required volatile reads and writes.
+- It cannot simply eliminate a required volatile write or reuse a previous read instead of performing a new one.
+
+**volatile uint32_t *ptr;**
+- ptr stores a memory address.
+- *ptr accesses the value at that address.
+- That pointed-to value is volatile. The compiler must treat accesses to the value pointed to by ptr as volatile accesses.
+- The pointer variable itself is not volatile.
+
+**Example:**
+```c
+volatile uint32_t *ptr =
+    (volatile uint32_t *)0x40020010;
+```
+
+| Expression    | Meaning                         | 
+|---------------|---------------------------------| 
+| ptr	        | Stores the address of GPIOA IDR |  
+| *ptr	        | Accesses the 32-bit GPIOA IDR register | 
+| volatile	| Requires the register accesses to be treated as volatile accesses| 
+
+#### How volatile affects register reads and writes:
+Considering GPIOA IDR and GPIOD ODR from STM32F407,
+**6.1 Reading a hardware register:**
+```c
+volatile uint32_t *GPIOA_IDR =
+    (volatile uint32_t *)0x40020010;
+
+uint32_t button_state = *GPIOA_IDR;
+```
+1. GPIOA_IDR holds the address 0x40020010.
+2. *GPIOA_IDR dereferences the pointer.
+3. The processor reads the 32-bit value at that address.
+4. The value is copied into button_state.
+
+```text
+                GPIOA_IDR
+        Pointer stores address
+                0x40020010
+                    | 
+                    | 
+                    v
+           Dereference: *GPIOA_IDR
+         GPIOA IDR hardware register
+        Current 32-bit register value
+                    | 
+                    | 
+                    v
+                button_state
+        Stores the value read from the register
+        
+```
+Every time the statement button_state = *GPIOA_IDR; executes, a volatile register read must be performed.
+
+**6.2 Writing to a hardware register:**
+```c
+volatile uint32_t *GPIOD_ODR =
+    (volatile uint32_t *)0x40020C14;
+
+*GPIOD_ODR |= (1U << 12);
+```
+1. GPIOD_ODR holds the address 0x40020C14.
+2. *GPIOD_ODR accesses the register at that address.
+3. The processor reads the current ODR value. Performs a bitwise OR with bit 12 set to 1.
+4. Writes the resulting value back to ODR.
+
+The volatile qualifier ensures that the required hardware register write is performed.
+
+**Why is volatile important in ODR?***
+Because |= involves both a read and a write:
+- The compiler must perform the volatile register read.
+- The compiler must perform the volatile register write.
+This is called a read-modify-write operation.
+
+Similarly, to turn off the LED, *GPIOD_ODR &= ~(1U << 12);. This clears bit 12 while preserving the other bits.
+
+#### 7. Apply it to STM32F407 project
+GPIOA IDR: reading the button state and GPIOD ODR : controlling the LED are discussed above. 
+
+**EXTI Pending Register (EXTI_PR):**
+The EXTI Pending Register (EXTI_PR) indicates whether an external interrupt event has occurred on an EXTI line.
+
+For my STM32F407 project:
+- PA0 is connected to EXTI0.
+- When the configured interrupt edge occurs, hardware sets bit 0 in EXTI_PR.
+- Program can read this register to check whether EXTI0 has a pending interrupt.
+- Must clear the pending flag after handling the interrupt.
+
+**Why does EXTI_PR require volatile?**
+The hardware can set the pending flag independently of program. Therefore, the compiler must perform the required register reads so program can observe the current pending status. We also need the required write to clear the pending flag.
+
+**Accessing EXTI_PR using a pointer** The EXTI peripheral base address is 0x40013C00. The PR register offset is 0x14. Hence, 0x40013C00 + 0x14 = 0x40013C14. 
+
+A pointer to this register can be declared as,
+```c
+volatile uint32_t *EXTI_PR =
+    (volatile uint32_t *)0x40013C14;
+```
+
+Here,
+- EXTI_PR stores the address of the pending register.
+- *EXTI_PR accesses the 32-bit pending register.
+- volatile ensures the required register accesses are performed.
+
+**Reading the pending flag:**
+
+```c uint32_t pending = *EXTI_PR;``` This reads the current value of the EXTI pending register.
+
+To check whether EXTI0 is pending,
+```c
+if (*EXTI_PR & (1U << 0))
+{
+    // EXTI0 pending flag is set
+}
+
+```
+**Clearing the pending flag*** ```c EXTI_PR = (1U << 0);``` This writes 1 to bit 0, clearing the EXTI0 pending flag.
+The EXTI pending register uses write-one-to-clear (W1C) behavior.
+- Writing 1 clears the corresponding pending flag.
+- Writing 0 leaves the corresponding pending flag unchanged.
+Hence, do not use |= to clear the pending flag. 
+
+Example, avoid, ```c *EXTI_PR |= (1U << 0);  // Incorrect for clearing EXTI0```. This performs a read-modify-write operation and may inadvertently clear other pending flags that were already set.
+
+**Summary:**
+
+| Register	| Purpose	                        | Why volatile?                               | 
+|---------------| --------------------------------------|---------------------------------------------| 
+| GPIOA IDR	| Read button state                     | Hardware changes register value             | 
+| GPIOD ODR	| Control LED	                        | Register writes produce hardware effects    | 
+| EXTI PR	| Check and clear interrupt flags	| Hardware sets flags; software clears them   | 
