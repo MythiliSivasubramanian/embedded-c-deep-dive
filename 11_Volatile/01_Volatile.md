@@ -1,6 +1,6 @@
 ## Volatile in C
-
-1.  [What is volatile?](What_is_volatile)
+```text
+1.  What is volatile?
         - Meaning of the volatile keyword.
         - What it tells the compiler.
         
@@ -32,7 +32,8 @@
         - GPIOA IDR — reading the button state.
         - GPIOD ODR — controlling the LED.
         - EXTI pending register — checking and clearing interrupt flags.
-        
+```
+
 ### 1. What is volatile: 
 volatile is a type qualifier in C. It tells the compiler that a variable's value may change unexpectedly outside the normal flow of the program. Because of this, the compiler must not assume that the value remains unchanged between accesses.
 
